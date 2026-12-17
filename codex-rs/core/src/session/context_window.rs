@@ -114,7 +114,14 @@ pub(crate) async fn context_window_token_status_for_model(
     model_info: &ModelInfo,
 ) -> ContextWindowTokenStatus {
     let Some(actor_turn) = actor_turn else {
-        return context_window_token_status_with_config(sess, config, model_info).await;
+        let active_context_tokens = sess.get_total_token_usage().await;
+        return context_window_token_status_with_config(
+            sess,
+            active_context_tokens,
+            config,
+            model_info,
+        )
+        .await;
     };
     let mut config = config.clone();
     config.token_budget = super::token_budget::resolve_token_budget(
