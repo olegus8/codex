@@ -13,6 +13,7 @@ use crate::client_common::Prompt;
 use crate::client_common::ResponseEvent;
 use crate::client_common::SamplingStream;
 use crate::compact::AutoCompactionDisabled;
+use crate::compact::automatic_compaction_configured;
 use crate::compact::run_inline_auto_compact_task;
 use crate::compact_remote_v2::BackgroundCompactionCandidate;
 use crate::compact_remote_v2::run_inline_remote_auto_compact_task as run_inline_remote_auto_compact_task_v2;
@@ -51,6 +52,7 @@ use crate::session::InputQueueEntry;
 use crate::session::PreviousTurnSettings;
 use crate::session::SubmittedAdditionalContext;
 use crate::session::TurnInput;
+use crate::session::context_window::ContextWindowTokenStatus;
 use crate::session::daemon_recovery::RecordedTurnInput;
 use crate::session::sampling_interrupt::SamplingInterrupt;
 use crate::session::session::Session;
@@ -252,11 +254,13 @@ pub(crate) async fn run_turn(
             Ok(_) => Err(unsupported_uploaded_audio_error()),
         };
     }
-    let auto_compaction_enabled = sess
+    let thread_auto_compaction_enabled = sess
         .services
         .thread_extension_data
         .get::<AutoCompactionDisabled>()
         .is_none();
+    let auto_compaction_enabled =
+        thread_auto_compaction_enabled && automatic_compaction_configured(&turn_context);
     let auto_summarization_enabled =
         auto_compaction_enabled && !turn_context.config.features.enabled(Feature::TokenBudget);
     if crate::guardian::is_basic_session_source(&turn_context.session_source) {
@@ -634,6 +638,21 @@ pub(crate) async fn run_turn(
                 .await?
             }
         };
+        if turn_context.config.model_context_pause_percent.is_some() {
+            let token_status =
+                super::context_window::context_window_token_status(&sess, &turn_context).await;
+            if super::context_pause::maybe_pause(&sess, &turn_context, &token_status).await {
+                finish_context_paused_turn(
+                    &sess,
+                    &step_context,
+                    stop_hook_active,
+                    Vec::new(),
+                    last_agent_message.clone(),
+                )
+                .await;
+                break;
+            }
+        }
         let sampling_request_result: CodexResult<_> = async {
             super::time_reminder::maybe_record_current_time_reminder(
                 sess.as_ref(),
@@ -664,6 +683,27 @@ pub(crate) async fn run_turn(
                 .clone_history()
                 .instrument(trace_span!("run_turn.prepare_sampling_request_input"))
                 .await;
+            if !automatic_compaction_configured(&turn_context)
+                && let Some(usable_window) =
+                    step_context.settings.model_info.usable_context_window()
+            {
+                let used_tokens = if sampling_request_input
+                    .token_info()
+                    .is_some_and(|info| info.last_token_usage.total_tokens > 0)
+                {
+                    sampling_request_input.get_reported_token_usage()
+                } else {
+                    let base_instructions = sess.get_prompt_base_instructions().await;
+                    sampling_request_input
+                        .estimate_token_count_with_base_instructions(&base_instructions)
+                        .unwrap_or_default()
+                };
+                if used_tokens >= usable_window {
+                    super::context_window::record_exhaustion(&sess, &turn_context, usable_window)
+                        .await;
+                    return Err(CodexErr::ContextWindowExceeded);
+                }
+            }
 
             run_sampling_request(
                 Arc::clone(&sess),
@@ -694,6 +734,7 @@ pub(crate) async fn run_turn(
                     worker_self_stop,
                     mailbox_preempted,
                     last_agent_message: sampling_request_last_agent_message,
+                    pause_at_item,
                 } = sampling_request_output;
                 let AssistantMessages {
                     final_answer,
@@ -733,15 +774,29 @@ pub(crate) async fn run_turn(
                     super::file_audio::resolve_pending(&sess).await;
                     let has_pending_input =
                         sess.input_queue.has_pending_input(&sess.active_turn).await;
-                    let token_status = super::context_window::context_window_token_status(
-                        sess.as_ref(),
-                        turn_context.as_ref(),
-                    )
-                    .await;
+                    let token_status = match pause_at_item {
+                        Some(status) => status,
+                        None => {
+                            super::context_window::context_window_token_status(&sess, &turn_context)
+                                .await
+                        }
+                    };
                     (has_pending_input, token_status)
                 }
                 .instrument(trace_span!("run_turn.collect_post_sampling_state"))
                 .await;
+                if super::context_pause::maybe_pause(&sess, &turn_context, &token_status).await {
+                    last_agent_message.clone_from(&completion_hooks.last_assistant_message);
+                    finish_context_paused_turn(
+                        &sess,
+                        &step_context,
+                        stop_hook_active,
+                        completion_hooks.notify_messages.take().unwrap_or_default(),
+                        last_agent_message.clone(),
+                    )
+                    .await;
+                    break;
+                }
                 // Self-stop suppresses the tool follow-up. Fresh input still runs after compaction.
                 let model_needs_follow_up = model_needs_follow_up && !worker_self_stop;
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
@@ -807,8 +862,9 @@ pub(crate) async fn run_turn(
                     || (auto_compaction_enabled
                         && needs_follow_up
                         && (token_limit_reached || candidate.is_some()));
-                if auto_compaction_enabled {
-                    let allow_auto_compact_fallback = !should_roll_over && !token_limit_reached;
+                if thread_auto_compaction_enabled {
+                    let allow_auto_compact_fallback =
+                        auto_compaction_enabled && !should_roll_over && !token_limit_reached;
                     super::token_budget::maybe_record(
                         sess.as_ref(),
                         turn_context.as_ref(),
@@ -1812,7 +1868,42 @@ async fn run_pre_sampling_compact(
     Ok(())
 }
 
-/// Returns true only when both turns declare compaction compatibility hashes and they differ.
+async fn finish_context_paused_turn(
+    sess: &Arc<Session>,
+    step_context: &Arc<StepContext>,
+    stop_hook_active: bool,
+    notify_messages: Vec<String>,
+    last_agent_message: Option<String>,
+) {
+    let outcome = run_turn_stop_hooks(
+        sess,
+        step_context,
+        stop_hook_active,
+        last_agent_message.clone(),
+    )
+    .await;
+    if outcome.should_stop {
+        return;
+    }
+    if outcome.should_block {
+        sess.send_event(
+            &step_context.turn,
+            EventMsg::Warning(WarningEvent {
+                message: "Context paused; the Stop hook's continuation was not run.".to_string(),
+            }),
+        )
+        .await;
+    }
+    run_legacy_after_agent_hook(
+        sess,
+        &step_context.turn,
+        notify_messages,
+        last_agent_message,
+    )
+    .await;
+}
+
+/// Returns true when both turns declare different compaction hashes.
 /// A missing hash does not provide enough information to trigger compaction.
 fn comp_hash_changed(previous: Option<&str>, current: Option<&str>) -> bool {
     previous
@@ -2277,7 +2368,18 @@ async fn run_sampling_request(
             }
             Err(err) => match err.details() {
                 CodexErrorDetails::ContextWindowExceeded => {
-                    sess.set_total_tokens_full(&turn_context).await;
+                    if automatic_compaction_configured(&turn_context) {
+                        sess.set_total_tokens_full(&turn_context).await;
+                    } else if let Some(usable_window) =
+                        step_context.settings.model_info.usable_context_window()
+                    {
+                        super::context_window::record_exhaustion(
+                            &sess,
+                            &turn_context,
+                            usable_window,
+                        )
+                        .await;
+                    }
                     return Err(err);
                 }
                 CodexErrorDetails::UsageLimitReached(e) => {
@@ -2330,6 +2432,7 @@ async fn run_sampling_request(
                     worker_self_stop: false,
                     mailbox_preempted: draining_for_mailbox,
                     last_agent_message: AssistantMessages::default(),
+                    pause_at_item: None,
                 },
                 notify_messages,
             ));
@@ -2473,6 +2576,7 @@ struct SamplingRequestResult {
     /// Queued mail interrupted sampling and must be drained before the next request.
     mailbox_preempted: bool,
     last_agent_message: AssistantMessages,
+    pause_at_item: Option<ContextWindowTokenStatus>,
 }
 
 /// The client carries IDs from added to done, so deferred items only need to suppress deltas.
@@ -3312,7 +3416,27 @@ async fn try_run_sampling_request(
     let mut between_items = false;
     let mut stopping_tools = false;
     let mut completed_tools = Vec::new();
+    let pause_during_stream = super::context_pause::can_pause(&sess, &turn_context).await;
+    let mut check_pause_after_item = false;
     let outcome: CodexResult<SamplingRequestResult> = loop {
+        if std::mem::take(&mut check_pause_after_item) && !cancellation_token.is_cancelled() {
+            let status = super::context_window::context_window_token_status_for_sampling_model(
+                &sess,
+                &turn_context,
+                &step_context.settings.model_info,
+            )
+            .await;
+            if super::context_pause::reached_threshold(&turn_context, &status).is_some() {
+                // Keep the usage at this boundary while admitted tools finish.
+                break Ok(SamplingRequestResult {
+                    needs_follow_up,
+                    worker_self_stop: false,
+                    mailbox_preempted: *draining_for_mailbox,
+                    last_agent_message,
+                    pause_at_item: Some(status),
+                });
+            }
+        }
         if response_completed && resampling.accepted_output.is_empty() {
             if resampling.update_usage_boundary {
                 sess.state.lock().await.history.reset_last_usage_boundary();
@@ -3329,6 +3453,7 @@ async fn try_run_sampling_request(
                 worker_self_stop: false,
                 mailbox_preempted,
                 last_agent_message,
+                pause_at_item: None,
             });
         }
         let handle_responses = trace_span!(
@@ -3409,6 +3534,7 @@ async fn try_run_sampling_request(
                     worker_self_stop: false,
                     mailbox_preempted: *draining_for_mailbox,
                     last_agent_message,
+                    pause_at_item: None,
                 });
             }
             break Err(CodexErr::Stream(
@@ -3439,6 +3565,7 @@ async fn try_run_sampling_request(
                         worker_self_stop: false,
                         mailbox_preempted: true,
                         last_agent_message,
+                        pause_at_item: None,
                     });
                 }
                 break Err(err);
@@ -3477,6 +3604,7 @@ async fn try_run_sampling_request(
             }
             ResponseEvent::OutputItemDone(item) => {
                 between_items = true;
+                check_pause_after_item = pause_during_stream;
                 // Serving emits one final value immediately before this item's completion.
                 // After this handoff, the invocation/cell owns it independently of the stream.
                 let guardian_probe = pending_assessment
@@ -3868,6 +3996,7 @@ async fn try_run_sampling_request(
                         worker_self_stop: false,
                         mailbox_preempted: *draining_for_mailbox,
                         last_agent_message,
+                        pause_at_item: None,
                     });
                 }
                 if let Some(prompt) = retry_prompt {
@@ -4026,7 +4155,11 @@ async fn try_run_sampling_request(
     if interrupt_at_boundary {
         SamplingInterrupt::unregister(&sess, &turn_context).await;
     }
-    if tool_cancellation.is_cancelled() && !response_completed && can_interrupt {
+    let paused_stream = outcome
+        .as_ref()
+        .is_ok_and(|result| result.pause_at_item.is_some());
+    if (tool_cancellation.is_cancelled() || paused_stream) && !response_completed && can_interrupt
+    {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
         if let Some(interrupt) = stream.interrupt.take() {
             let _ = interrupt.send(codex_api::ResponseInterrupt::Cancel { deadline });
