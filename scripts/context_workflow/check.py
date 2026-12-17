@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tomllib
 import traceback
 
 from fixture import App, Responses, message, progress
@@ -71,6 +72,24 @@ def history_request(records):
     return {"body": {"input": items}}
 
 
+def isolated_requirements(requirements):
+    sections = []
+    keep = True
+    for section in re.split(r"(?m)(?=^\[)", requirements):
+        header = re.match(r"\[\[hooks\.(\w+)\]\]", section)
+        if header:
+            event = header[1]
+            group = tomllib.loads(section)["hooks"][event][0]
+            keep = event not in (
+                "SessionStart", "UserPromptSubmit", "PreCompact", "PostToolUse"
+            ) and (event != "PreToolUse" or bool(group.get("matcher")))
+        elif not section.startswith("[[hooks."):
+            keep = True
+        if keep:
+            sections.append(section)
+    return "".join(sections)
+
+
 class Scenario:
     def __init__(
         self, args, name, transport="direct", hooks="native", auto=False
@@ -129,17 +148,7 @@ class Scenario:
         config = self.directory / "system"
         config.mkdir()
         shutil.copyfile(args.hook, config / "session.py")
-        requirements = args.requirements.read_text()
-        for event in ("PreCompact", "PostToolUse"):
-            start = requirements.index("[[hooks." + event + "]]")
-            end = requirements.find("\n[[hooks.", start + 1)
-            while end != -1 and requirements.startswith(
-                "\n[[hooks." + event + ".", end
-            ):
-                end = requirements.find("\n[[hooks.", end + 1)
-            requirements = requirements[:start] + (
-                requirements[end:] if end != -1 else ""
-            )
+        requirements = isolated_requirements(args.requirements.read_text())
         (config / "requirements.toml").write_text(requirements)
         self.prefix = [
             args.bwrap,
@@ -184,7 +193,13 @@ class Scenario:
         requirements = self.app.request("configRequirements/read", {})
         hooks = requirements["requirements"]["hooks"]
         assert hooks["PreToolUse"], hooks
-        assert not hooks.get("PreCompact") and not hooks.get("PostToolUse")
+        assert all(group.get("matcher") for group in hooks["PreToolUse"])
+        assert not any(
+            hooks.get(event)
+            for event in (
+                "SessionStart", "UserPromptSubmit", "PreCompact", "PostToolUse"
+            )
+        ), hooks
         method = "thread/resume" if resume else "thread/start"
         params = (
             {"threadId": resume}
