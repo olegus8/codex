@@ -11,6 +11,8 @@
 )]
 
 use crate::DbTelemetry;
+use crate::migrations::migrate_fork_thread_history;
+use crate::migrations::repair_legacy_thread_history_migrations;
 use crate::migrations::run_migrations;
 use crate::runtime::recovery::RuntimeDbInitError;
 use crate::telemetry;
@@ -427,17 +429,27 @@ impl SqliteConfig {
             RuntimeDbInitError::new(spec.label, "open", path.as_path(), source)
         })?;
         let started = Instant::now();
-        // SQLx's SQLite migration lock is a no-op. Keep version checks and changes in
-        // one transaction, retrying from a fresh snapshot after a concurrent migration.
-        // A current schema needs only a read lock, including when opened on NFS.
-        let migrate_result = retry_on_busy(|| async {
-            let mut transaction = pool.begin().await?;
-            if let Err(error) = run_migrations(&mut transaction, migrator, spec.kind).await {
-                transaction.rollback().await?;
-                return Err(error.into());
+        let migrate_result = async {
+            if matches!(spec.kind, DbKind::ThreadHistory) {
+                repair_legacy_thread_history_migrations(&pool, migrator).await?;
             }
-            transaction.commit().await.map_err(anyhow::Error::from)
-        })
+            // SQLx's SQLite migration lock is a no-op. Keep version checks and changes in
+            // one transaction, retrying from a fresh snapshot after a concurrent migration.
+            // A current schema needs only a read lock, including when opened on NFS.
+            retry_on_busy(|| async {
+                let mut transaction = pool.begin().await?;
+                if let Err(error) = run_migrations(&mut transaction, migrator, spec.kind).await {
+                    transaction.rollback().await?;
+                    return Err(error.into());
+                }
+                transaction.commit().await.map_err(anyhow::Error::from)
+            })
+            .await?;
+            if matches!(spec.kind, DbKind::ThreadHistory) {
+                migrate_fork_thread_history(&pool).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        }
         .await;
         telemetry::record_init_result(
             telemetry_override,
