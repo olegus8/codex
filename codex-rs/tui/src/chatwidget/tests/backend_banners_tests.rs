@@ -375,11 +375,14 @@ async fn fixed_session_model_keeps_usage_limit_on_selected_model() {
     chat.has_chatgpt_account = true;
     chat.local_settings.model_switching_enabled = false;
     let template = chat.model_catalog.try_list_models().unwrap()[0].clone();
-    chat.model_catalog = Arc::new(ModelCatalog::new(vec![ModelPreset {
-        model: "test-model-b".into(),
-        show_in_picker: true,
-        ..template
-    }]));
+    set_test_model_catalog(
+        &mut chat,
+        vec![ModelPreset {
+            model: "test-model-b".into(),
+            show_in_picker: true,
+            ..template
+        }],
+    );
     let mut response = banner_response(Some("inline"), json!([]));
     let banner = response.rate_limit_upsell.as_mut().unwrap();
     banner["blocked_model_slug"] = json!("test-model-a");
