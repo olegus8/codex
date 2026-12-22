@@ -130,6 +130,7 @@ class Scenario:
             "model_providers.fixture.stream_max_retries": 0,
             "features.enable_request_compression": False,
             "features.apps": False,
+            "features.plugins": False,
             "features.hooks": True,
             "features.code_mode.enabled": transport.startswith("code"),
             "features.token_budget": False,
