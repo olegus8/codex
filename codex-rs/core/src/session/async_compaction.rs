@@ -5,12 +5,12 @@
 use codex_login::AuthOwner;
 use std::sync::Arc;
 
-use crate::compact::automatic_compaction_configured;
 use crate::compact_remote_v2::BackgroundCompactionCandidate;
 use crate::compact_remote_v2::capture_background_input;
 use crate::compact_remote_v2::run_background_compaction;
 use crate::context::world_state::WorldState;
 use crate::session::context_window::ContextWindowTokenStatus;
+use crate::session::context_window::automatic_compaction_enabled;
 use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::turn_context::TurnContext;
@@ -42,9 +42,8 @@ pub(crate) struct AsyncCompactionState {
 
 pub(super) fn enabled(sess: &Session, turn_context: &TurnContext) -> bool {
     let features = &turn_context.config.features;
-    automatic_compaction_configured(turn_context)
+    automatic_compaction_enabled(sess, turn_context)
         && features.enabled(Feature::AsyncCompaction)
-        && sess.allows_auto_compaction()
         && !(features.enabled(Feature::AsyncCompactionRootOnly)
             && turn_context.session_source.is_non_root_agent())
         && !features.enabled(Feature::TokenBudget)

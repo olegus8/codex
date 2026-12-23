@@ -141,17 +141,20 @@ async fn context_policy_public_outcomes(
         assert_eq!(usage.context_window, pause.context_window);
         assert_eq!(pause.threshold_percent, 70);
         if history_mode == ThreadHistoryMode::Paginated {
-            let read = app
-                .send_thread_turns_list_request(ThreadTurnsListParams {
-                    thread_id: thread.id.clone(),
-                    cursor: None,
-                    limit: None,
-                    sort_direction: None,
-                    items_view: None,
-                })
-                .await?;
-            let saved: ThreadTurnsListResponse = app.read_response(read).await?;
-            assert_eq!(saved.data[0].context_pause.as_ref(), Some(&pause));
+            for defer_images in [false, true] {
+                let read = app
+                    .send_thread_turns_list_request(ThreadTurnsListParams {
+                        thread_id: thread.id.clone(),
+                        defer_images,
+                        cursor: None,
+                        limit: None,
+                        sort_direction: None,
+                        items_view: None,
+                    })
+                    .await?;
+                let saved: ThreadTurnsListResponse = app.read_response(read).await?;
+                assert_eq!(saved.data[0].turn.context_pause.as_ref(), Some(&pause));
+            }
             let timeline = app
                 .send_thread_timeline_list_request(ThreadTimelineListParams {
                     thread_id: thread.id.clone(),

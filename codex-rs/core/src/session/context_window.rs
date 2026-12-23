@@ -106,7 +106,7 @@ impl ActiveContextTokens {
     }
 }
 
-pub(super) fn automatic_compaction_enabled(sess: &Session, turn_context: &TurnContext) -> bool {
+pub(crate) fn automatic_compaction_enabled(sess: &Session, turn_context: &TurnContext) -> bool {
     automatic_compaction_configured(turn_context) && sess.allows_auto_compaction()
 }
 
