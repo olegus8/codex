@@ -44,6 +44,7 @@ fn reasoning(id: &str) -> ThreadItemPayload {
 
 fn turn(items: Vec<ThreadItemPayload>) -> Turn {
     Turn {
+        context_pause: None,
         id: "turn".to_owned(),
         client_turn_id: None,
         root_turn_id: None,

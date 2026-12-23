@@ -264,6 +264,7 @@ mod approved_plan;
 mod code_mode_warning;
 mod compaction_replacement;
 mod config_refresh;
+pub(crate) mod context_pause;
 pub(crate) mod context_window;
 mod daemon_recovery;
 mod environment;
@@ -422,7 +423,9 @@ use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use codex_protocol::protocol::ApplyPatchApprovalRequestEvent;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::CodexErrorInfo;
+use codex_protocol::protocol::ContextWindowUsage;
 use codex_protocol::protocol::DeprecationNoticeEvent;
+use codex_protocol::protocol::ErrorEvent;
 use codex_protocol::protocol::Event;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::ExecApprovalRequestEvent;
@@ -711,6 +714,7 @@ pub(crate) fn assign_missing_item_id(
 impl Session {
     fn compaction_resume_metadata(&self, state: &SessionState) -> CompactionResumeMetadata {
         CompactionResumeMetadata {
+            context_pause: state.context_pause.checkpoint(self.thread_id()),
             next_item_ordinal: None,
             rejected_audio_file_ids: state.history.rejected_audio_file_ids(),
             spawn_environment_grant: state
@@ -1900,6 +1904,11 @@ impl Session {
         state.get_total_token_usage()
     }
 
+    pub(crate) async fn get_reported_token_usage(&self) -> i64 {
+        let state = self.state.lock().await;
+        state.get_reported_token_usage()
+    }
+
     pub(crate) async fn estimated_tokens_since_last_usage(&self) -> i64 {
         let state = self.state.lock().await;
         state.history.estimated_tokens_since_last_usage()
@@ -2030,6 +2039,8 @@ impl Session {
             InitialHistory::Resumed(resumed_history) => {
                 let turn_context = self.new_default_turn().await;
                 let rollout_items = resumed_history.history;
+                self.state.lock().await.context_pause =
+                    context_pause::ContextPauseState::restore(self.thread_id(), &rollout_items);
                 if matches!(
                     rollout_items
                         .iter()
@@ -3040,7 +3051,7 @@ impl Session {
                 .await
                 .replace(error.clone());
         }
-        let legacy_source = msg.clone();
+        let mut legacy_source = msg.clone();
         self.services
             .rollout_thread_trace
             .record_codex_turn_event(&turn_context.sub_id, &legacy_source);
@@ -3070,27 +3081,43 @@ impl Session {
                 .track_guardian_session_event(self.thread_id, &event);
         }
         let timing = &turn_context.turn_timing_state;
-        if let Some(matched) =
+        let persistence_error = if let Some(matched) =
             timing.match_published_assistant_text(&turn_context.sub_id, &legacy_source)
         {
-            let observation = Box::pin(self.send_event_raw_with_persistence(
-                event,
-                /*persist*/ true,
-                metadata,
-                || matched.capture(timing, self.thread_id, &turn_context.sub_id),
-            ))
-            .await;
+            let (observation, persistence_error) =
+                Box::pin(self.send_event_raw_with_persistence(
+                    event,
+                    /*persist*/ true,
+                    metadata,
+                    || matched.capture(timing, self.thread_id, &turn_context.sub_id),
+                ))
+                .await;
             if let Some(observation) = observation {
                 matched.deliver(observation);
             }
+            persistence_error
         } else {
-            Box::pin(self.send_event_raw_with_persistence(
+            let ((), persistence_error) = Box::pin(self.send_event_raw_with_persistence(
                 event,
                 /*persist*/ true,
                 metadata,
                 || (),
             ))
             .await;
+            persistence_error
+        };
+        if let Some(error) = persistence_error {
+            // An unsaved pause did not take effect.
+            self.state.lock().await.context_pause = Default::default();
+            turn_context
+                .terminal_error
+                .lock()
+                .await
+                .replace(error.clone());
+            if let EventMsg::TurnComplete(completed) = &mut legacy_source {
+                completed.context_pause = None;
+                completed.error = Some(error);
+            }
         }
         self.maybe_publish_terminal_agent_result(turn_context, &legacy_source)
             .await;
@@ -3310,21 +3337,17 @@ impl Session {
             .await;
     }
 
+    /// Also returns the error delivered in place of a context pause that could not be saved.
     async fn send_event_raw_with_persistence<T>(
         &self,
-        event: Event,
+        mut event: Event,
         persist: bool,
         metadata: Option<RolloutEventMetadata>,
         at_publication: impl FnOnce() -> T,
-    ) -> T {
-        let private_completion = match &event.msg {
-            EventMsg::TurnComplete(completion)
-                if persist && self.is_private_guardian_reviewer().await =>
-            {
-                Some(completion)
-            }
-            _ => None,
-        };
+    ) -> (T, Option<ErrorEvent>) {
+        let private_completion = persist
+            && matches!(event.msg, EventMsg::TurnComplete(_))
+            && self.is_private_guardian_reviewer().await;
         // Keep realtime reduction, canonical append, and delivery in the same order.
         // This lock must not acquire SessionState or ActiveTurn: event producers can
         // already hold those locks. Host presentation policies are synchronous.
@@ -3352,13 +3375,34 @@ impl Session {
             warn!("failed to persist realtime history: {error}");
         }
         // Persist the event into rollout storage; the store applies its persistence policy.
-        let appended = persist
-            && self
-                .persist_rollout_items(&[RolloutItem::EventMsg {
-                    event: event.msg.clone(),
-                    metadata,
-                }])
-                .await;
+        let mut persistence_error = None;
+        let appended = if persist
+            && matches!(&event.msg, EventMsg::TurnComplete(done) if done.context_pause.is_some())
+        {
+            match context_pause::persist_completion(self, &event.msg, metadata).await {
+                Ok(()) => true,
+                Err(error) => {
+                    let error =
+                        CodexErr::Fatal(format!("Could not persist the context pause: {error}"))
+                            .to_error_event(/*message_prefix*/ None);
+                    error!("{}", error.message);
+                    if let EventMsg::TurnComplete(completed) = &mut event.msg {
+                        completed.context_pause = None;
+                        completed.error = Some(error.clone());
+                    }
+                    persistence_error = Some(error);
+                    false
+                }
+            }
+        } else {
+            persist
+                && self
+                    .persist_rollout_items(&[RolloutItem::EventMsg {
+                        event: event.msg.clone(),
+                        metadata,
+                    }])
+                    .await
+        };
         self.services
             .rollout_thread_trace
             .record_protocol_event(&event.msg);
@@ -3367,7 +3411,8 @@ impl Session {
         {
             warn!("failed to persist realtime history: {error}");
         }
-        if let Some(completion) = private_completion
+        if private_completion
+            && let EventMsg::TurnComplete(completion) = &event.msg
             && let Some(thread) = self.live_thread()
         {
             let started = std::time::Instant::now();
@@ -3413,7 +3458,7 @@ impl Session {
         // run in the caller, outside both the history and timing locks.
         let captured = at_publication();
         self.deliver_event_raw(event).await;
-        captured
+        (captured, persistence_error)
     }
 
     pub(crate) async fn deliver_event_raw(&self, event: Event) {
@@ -6632,6 +6677,7 @@ impl Session {
                     }
                     TokenUsageContext::SpendingOnly => {
                         let mut info = state.token_info().unwrap_or(TokenUsageInfo {
+                            context_window_usage: None,
                             total_token_usage: TokenUsage::default(),
                             last_usage_includes_reasoning: None,
                             last_token_usage: TokenUsage::default(),
@@ -6694,6 +6740,7 @@ impl Session {
         {
             let mut state = self.state.lock().await;
             let mut info = state.token_info().unwrap_or(TokenUsageInfo {
+                context_window_usage: None,
                 total_token_usage: TokenUsage::default(),
                 last_usage_includes_reasoning: None,
                 last_token_usage: TokenUsage::default(),
@@ -6758,20 +6805,63 @@ impl Session {
     }
 
     pub(crate) async fn send_token_count_event(&self, turn_context: &TurnContext) {
+        self.send_context_token_count(turn_context, /*measured_usage*/ None)
+            .await;
+    }
+
+    pub(super) async fn send_context_token_count(
+        &self,
+        turn_context: &TurnContext,
+        measured_usage: Option<ContextWindowUsage>,
+    ) {
+        let automatic_compaction = context_window::automatic_compaction_enabled(self, turn_context);
         let (info, rate_limits) = {
-            let state = self.state.lock().await;
-            state.token_info_and_rate_limits()
+            let mut state = self.state.lock().await;
+            let (mut info, rate_limits) = state.token_info_and_rate_limits();
+            if let Some(usage) = &measured_usage {
+                info.get_or_insert_with(|| TokenUsageInfo {
+                    context_window_usage: None,
+                    total_token_usage: TokenUsage::default(),
+                    last_usage_includes_reasoning: None,
+                    last_token_usage: TokenUsage::default(),
+                    model_context_window: Some(usage.context_window),
+                });
+            }
+            if let Some(info) = &mut info {
+                info.context_window_usage = if automatic_compaction {
+                    None
+                } else {
+                    measured_usage.or_else(|| {
+                        turn_context.model_context_window().map(|context_window| {
+                            ContextWindowUsage {
+                                used_tokens: state.get_reported_token_usage(),
+                                context_window,
+                            }
+                        })
+                    })
+                };
+                state.set_token_info(Some(info.clone()));
+            }
+            (info, rate_limits)
         };
         let event = EventMsg::TokenCount(TokenCountEvent { info, rate_limits });
         self.send_event(turn_context, event).await;
     }
 
     pub(crate) async fn set_total_tokens_full(&self, turn_context: &TurnContext) {
-        if let Some(context_window) = turn_context.model_context_window() {
+        let context_window = turn_context.model_context_window();
+        if let Some(context_window) = context_window {
             let mut state = self.state.lock().await;
             state.set_token_usage_full(context_window);
         }
-        self.send_token_count_event(turn_context).await;
+        self.send_context_token_count(
+            turn_context,
+            context_window.map(|context_window| ContextWindowUsage {
+                used_tokens: context_window,
+                context_window,
+            }),
+        )
+        .await;
     }
 
     pub(crate) async fn record_response_item_and_emit_turn_item(

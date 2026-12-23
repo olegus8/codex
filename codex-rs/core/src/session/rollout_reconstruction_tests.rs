@@ -303,6 +303,7 @@ fn turn_started(turn_id: &str) -> RolloutItem {
 
 fn turn_completed(turn_id: &str) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+        context_pause: None,
         root_turn_id: None,
         turn_id: turn_id.to_string(),
         client_turn_id: None,
@@ -1237,6 +1238,7 @@ async fn bounded_replay_matches_full_replay_after_empty_turn_compactions(
                         next_item_ordinal: None,
                         rejected_audio_file_ids: Default::default(),
                         spawn_environment_grant: None,
+                        context_pause: None,
                         dynamic_tools: None,
                         observation_clock_floor_ms: None,
                         multi_agent_version: None,

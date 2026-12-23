@@ -20,6 +20,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LocalSettings {
+    pub(crate) model_switching_enabled: bool,
     pub(crate) audio: Result<codex_config::config_toml::RealtimeAudioToml, String>,
     pub(crate) tui: Tui,
     pub(crate) transcript_mode: TranscriptMode,
@@ -71,6 +72,7 @@ impl LocalSettings {
         tui.session_picker_view = Some(tui.session_picker_view.unwrap_or_default());
         tui.screen_reader_detection_done = None;
         let mut settings = Self {
+            model_switching_enabled: config.model_switching_enabled.unwrap_or(true),
             audio: Ok(Default::default()),
             transcript_mode: TranscriptMode::resolve(
                 tui.fullscreen_transcript,
@@ -192,6 +194,7 @@ impl LocalSettings {
     }
 
     pub(crate) fn preserve_live_settings(&self, mut settings: Self) -> Self {
+        settings.model_switching_enabled &= self.model_switching_enabled;
         settings.transcript_mode = self.transcript_mode;
         settings.tui.alternate_screen = self.tui.alternate_screen;
         // Generic reloads do not update these values in the live UI. The config panel updates

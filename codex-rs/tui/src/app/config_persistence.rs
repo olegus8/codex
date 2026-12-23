@@ -507,6 +507,8 @@ impl App {
             self.transcript_reflow.schedule_immediate();
             self.chat_widget.request_redraw();
         }
+        self.chat_widget.local_settings.model_switching_enabled =
+            self.local_settings.model_switching_enabled;
         self.chat_widget
             .local_settings
             .tui
@@ -2006,6 +2008,7 @@ enabled = false
             thread_settings_confirmed: true,
             confirmed_permissions: None,
             default_environment_cwd: None,
+            waiting_context_pause: None,
             daybreak_enabled: false,
             windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
             thread_id: ThreadId::new(),

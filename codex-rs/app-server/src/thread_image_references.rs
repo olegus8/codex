@@ -231,6 +231,7 @@ pub(crate) fn project_summaries(
         .map(|ThreadTurnsListTurn { turn, metadata }| ThreadListTurn {
             metadata,
             turn: Turn {
+                context_pause: None,
                 items: turn
                     .items
                     .into_iter()

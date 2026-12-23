@@ -1896,6 +1896,7 @@ impl App {
         if !turns.is_empty() {
             self.chat_widget.set_token_info(/*info*/ None);
         }
+        let waiting_context_pause = session.waiting_context_pause.clone();
         match presentation {
             ThreadAttachPresentation::Fresh
             | ThreadAttachPresentation::FreshAfterClear
@@ -1927,6 +1928,10 @@ impl App {
                 ReplayKind::ResumeInitialMessages,
                 &self.app_server_target,
             );
+        self.thread_views
+            .current_mut()
+            .chat_widget
+            .restore_context_pause(waiting_context_pause.as_ref());
         if should_buffer_initial_replay {
             self.app_event_tx
                 .send(AppEvent::EndInitialHistoryReplayBuffer);
@@ -2167,6 +2172,10 @@ impl App {
         } else if let Some(input) = snapshot.input_state.as_mut() {
             input.reconcile_reopened_queue(turns.clone());
         }
+        let waiting_context_pause = snapshot
+            .session
+            .as_ref()
+            .map(|session| session.waiting_context_pause.clone());
         if let Some(session) = snapshot.session {
             if session.reasoning_effort != Some(ReasoningEffortConfig::Ultra) {
                 self.thread_views
@@ -2220,6 +2229,10 @@ impl App {
                     ReplayKind::ThreadSnapshot,
                     &self.app_server_target,
                 );
+        }
+        if let Some(waiting_context_pause) = waiting_context_pause {
+            self.chat_widget
+                .restore_context_pause(waiting_context_pause.as_ref());
         }
         for (event, changes) in snapshot.events.into_iter().zip(request_changes) {
             reasoning_replay.before_event(&event, &mut self.chat_widget);

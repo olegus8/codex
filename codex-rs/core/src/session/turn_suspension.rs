@@ -6,6 +6,7 @@ use crate::state::TaskKind;
 use crate::thread_manager::AgentTreeShutdownFailure;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::Result as CodexResult;
+use codex_protocol::protocol::ContextPause;
 use codex_protocol::protocol::Event;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::MultiAgentVersion;
@@ -25,6 +26,14 @@ pub(super) async fn suspend_turn_and_shutdown(
             && runtime.suspension_root().is_none()
     };
     let ready = |task: &RunningTask| {
+        if task
+            .turn_context
+            .extension_data
+            .get::<ContextPause>()
+            .is_some()
+        {
+            return false;
+        }
         if !hosted_root(task) {
             return task.kind == TaskKind::Regular;
         }

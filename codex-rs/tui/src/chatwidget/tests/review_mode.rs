@@ -1384,6 +1384,7 @@ async fn interrupted_turn_after_goal_budget_limited_uses_budget_message_snapshot
             codex_app_server_protocol::TurnStartedNotification {
                 thread_id: "thread-1".to_string(),
                 turn: codex_app_server_protocol::Turn {
+                    context_pause: None,
                     id: "turn-1".to_string(),
                     client_turn_id: None,
                     root_turn_id: None,
@@ -1423,6 +1424,7 @@ async fn interrupted_turn_after_goal_budget_limited_uses_budget_message_snapshot
             codex_app_server_protocol::TurnCompletedNotification {
                 thread_id: "thread-1".to_string(),
                 turn: codex_app_server_protocol::Turn {
+                    context_pause: None,
                     id: "turn-1".to_string(),
                     client_turn_id: None,
                     root_turn_id: None,

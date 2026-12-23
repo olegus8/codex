@@ -12,6 +12,8 @@
 )]
 
 use crate::DbTelemetry;
+use crate::migrations::migrate_fork_thread_history;
+use crate::migrations::repair_legacy_thread_history_migrations;
 use crate::migrations::run_migrations;
 use crate::runtime::recovery::RuntimeDbInitError;
 use crate::telemetry;
@@ -174,6 +176,9 @@ pub struct RuntimeDbPath {
 }
 
 async fn migrate(pool: &SqlitePool, migrator: &Migrator, kind: DbKind) -> anyhow::Result<()> {
+    if matches!(kind, DbKind::ThreadHistory) {
+        repair_legacy_thread_history_migrations(pool, migrator).await?;
+    }
     // SQLx's SQLite migration lock is a no-op. Keep version checks and changes in
     // one transaction, retrying from a fresh snapshot after a concurrent migration.
     // A current schema needs only a read lock, including when opened on NFS.
@@ -185,7 +190,11 @@ async fn migrate(pool: &SqlitePool, migrator: &Migrator, kind: DbKind) -> anyhow
         }
         transaction.commit().await.map_err(anyhow::Error::from)
     })
-    .await
+    .await?;
+    if matches!(kind, DbKind::ThreadHistory) {
+        migrate_fork_thread_history(pool).await?;
+    }
+    Ok(())
 }
 
 /// Resolved configuration shared by all Codex SQLite connections.

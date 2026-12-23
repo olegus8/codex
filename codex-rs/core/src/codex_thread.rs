@@ -27,6 +27,7 @@ use codex_extension_api::ExtensionDataInit;
 use codex_extension_api::SessionIsolation;
 use codex_extension_api::ThreadIdleCause;
 use codex_features::Feature;
+use codex_history::CompactionContextPause;
 use codex_history::HistoryInitialization;
 use codex_history::RolloutItem;
 use codex_models_manager::ModelsManagerConfig;
@@ -1253,6 +1254,10 @@ impl CodexThread {
     /// `thread/tokenUsage/updated` payload incomplete.
     pub async fn token_usage_info(&self) -> Option<TokenUsageInfo> {
         self.session.token_usage_info().await
+    }
+
+    pub async fn waiting_context_pause(&self) -> Option<CompactionContextPause> {
+        crate::session::context_pause::waiting_context_pause(&self.session).await
     }
 
     /// Records a context fragment without creating a new user turn boundary.

@@ -1198,6 +1198,7 @@ mod tests {
         ServerNotification::TurnCompleted(codex_app_server_protocol::TurnCompletedNotification {
             thread_id: "thread".to_string(),
             turn: codex_app_server_protocol::Turn {
+                context_pause: None,
                 id: "turn".to_string(),
                 client_turn_id: None,
                 root_turn_id: None,

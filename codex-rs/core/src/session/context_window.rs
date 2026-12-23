@@ -1,9 +1,13 @@
 use super::session::Session;
 use super::turn_context::TurnContext;
+use crate::compact::automatic_compaction_configured;
 use crate::config::Config;
 use codex_protocol::config_types::AutoCompactTokenLimitScope;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::ModelInfo;
+use codex_protocol::protocol::ContextWindowUsage;
+use codex_protocol::protocol::TokenUsage;
+use codex_protocol::protocol::TokenUsageInfo;
 
 #[derive(Debug)]
 pub(crate) struct ContextWindowTokenStatus {
@@ -54,12 +58,86 @@ fn tokens_remaining(limit: Option<i64>, used: i64) -> Option<i64> {
     limit.map(|limit| limit.saturating_sub(used).max(0))
 }
 
+pub(super) async fn record_exhaustion(
+    sess: &Session,
+    turn_context: &TurnContext,
+    usable_window: i64,
+) {
+    {
+        let mut state = sess.state.lock().await;
+        let mut info = state.token_info().unwrap_or_else(|| TokenUsageInfo {
+            total_token_usage: TokenUsage::default(),
+            last_token_usage: TokenUsage::default(),
+            last_usage_includes_reasoning: None,
+            model_context_window: None,
+            context_window_usage: None,
+        });
+        // The exhausted window is a context count, not additional provider spending.
+        info.last_token_usage.total_tokens = info.last_token_usage.total_tokens.max(usable_window);
+        info.last_usage_includes_reasoning = Some(true);
+        info.model_context_window = Some(usable_window);
+        state.set_token_info(Some(info));
+    }
+    sess.send_context_token_count(
+        turn_context,
+        Some(ContextWindowUsage {
+            used_tokens: usable_window,
+            context_window: usable_window,
+        }),
+    )
+    .await;
+}
+
+/// Which count of the active context a status measures.
+#[derive(Clone, Copy)]
+enum ActiveContextTokens {
+    Total,
+    /// Provider usage already covers the prior reasoning sent in its request.
+    Reported,
+}
+
+impl ActiveContextTokens {
+    fn for_turn(sess: &Session, turn_context: &TurnContext) -> Self {
+        if automatic_compaction_enabled(sess, turn_context) {
+            Self::Total
+        } else {
+            Self::Reported
+        }
+    }
+}
+
+pub(super) fn automatic_compaction_enabled(sess: &Session, turn_context: &TurnContext) -> bool {
+    automatic_compaction_configured(turn_context) && sess.allows_auto_compaction()
+}
+
+pub(super) async fn publish_usage(
+    sess: &Session,
+    turn_context: &TurnContext,
+    status: &ContextWindowTokenStatus,
+) {
+    if automatic_compaction_enabled(sess, turn_context) {
+        return;
+    }
+    let Some(context_window) = status.full_context_window_limit else {
+        return;
+    };
+    sess.send_context_token_count(
+        turn_context,
+        Some(ContextWindowUsage {
+            used_tokens: status.active_context_tokens,
+            context_window,
+        }),
+    )
+    .await;
+}
+
 pub(crate) async fn context_window_token_status(
     sess: &Session,
     turn_context: &TurnContext,
 ) -> ContextWindowTokenStatus {
     context_window_token_status_with_config(
         sess,
+        ActiveContextTokens::for_turn(sess, turn_context),
         turn_context.config.as_ref(),
         turn_context.model_info().as_ref(),
     )
@@ -73,7 +151,13 @@ pub(crate) async fn context_window_token_status_for_model(
     model_info: &ModelInfo,
 ) -> ContextWindowTokenStatus {
     let Some(actor_turn) = actor_turn else {
-        return context_window_token_status_with_config(sess, config, model_info).await;
+        return context_window_token_status_with_config(
+            sess,
+            ActiveContextTokens::Total,
+            config,
+            model_info,
+        )
+        .await;
     };
     let mut config = config.clone();
     config.token_budget = super::token_budget::resolve_token_budget(
@@ -81,16 +165,41 @@ pub(crate) async fn context_window_token_status_for_model(
         actor_turn.use_model_token_budget_defaults,
         model_info,
     );
-    context_window_token_status_with_config(sess, &config, model_info).await
+    context_window_token_status_with_config(sess, ActiveContextTokens::Total, &config, model_info)
+        .await
+}
+
+pub(super) async fn context_window_token_status_for_sampling_model(
+    sess: &Session,
+    turn_context: &TurnContext,
+    model_info: &ModelInfo,
+) -> ContextWindowTokenStatus {
+    let mut config = turn_context.config.as_ref().clone();
+    config.token_budget = super::token_budget::resolve_token_budget(
+        turn_context.configured_token_budget.as_ref(),
+        turn_context.use_model_token_budget_defaults,
+        model_info,
+    );
+    context_window_token_status_with_config(
+        sess,
+        ActiveContextTokens::for_turn(sess, turn_context),
+        &config,
+        model_info,
+    )
+    .await
 }
 
 async fn context_window_token_status_with_config(
     sess: &Session,
+    active_context_tokens: ActiveContextTokens,
     config: &Config,
     model_info: &ModelInfo,
 ) -> ContextWindowTokenStatus {
     let state = sess.state.lock().await;
-    let active_context_tokens = state.get_total_token_usage();
+    let active_context_tokens = match active_context_tokens {
+        ActiveContextTokens::Total => state.get_total_token_usage(),
+        ActiveContextTokens::Reported => state.get_reported_token_usage(),
+    };
 
     // Count either the full active context or only the tokens added after the initial prefix.
     let (auto_compact_scope_tokens, auto_compact_scope_limit, auto_compact_window_prefill_tokens) =

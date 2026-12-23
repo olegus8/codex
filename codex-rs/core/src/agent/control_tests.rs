@@ -652,6 +652,7 @@ async fn on_event_updates_status_from_task_complete() {
         ),
     ] {
         let status = agent_status_from_event(&EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-1".to_string(),
             client_turn_id: None,
@@ -2961,6 +2962,7 @@ async fn spawn_agent_fork_sanitizes_inherited_compaction_metadata() {
         next_item_ordinal: None,
         rejected_audio_file_ids: Default::default(),
         spawn_environment_grant: None,
+        context_pause: None,
         dynamic_tools: None,
         observation_clock_floor_ms: None,
         multi_agent_version: Some(MultiAgentVersion::V2),
@@ -3099,6 +3101,7 @@ async fn spawn_agent_fork_sanitizes_inherited_compaction_metadata() {
     assert_eq!(
         inherited_resume_metadata,
         &codex_history::CompactionResumeMetadata {
+            context_pause: None,
             multi_agent_version: Some(MultiAgentVersion::V1),
             turn_attribution: None,
             ..parent_resume_metadata
@@ -4131,6 +4134,7 @@ async fn spawn_agent_full_fork_legacy_compaction_rebuilds_child_instructions_onc
                     next_item_ordinal: None,
                     rejected_audio_file_ids: Default::default(),
                     spawn_environment_grant: None,
+                    context_pause: None,
                     dynamic_tools: None,
                     observation_clock_floor_ms: None,
                     multi_agent_version: Some(MultiAgentVersion::V2),
@@ -4272,6 +4276,7 @@ async fn spawn_agent_full_fork_legacy_compaction_rebuilds_child_instructions_onc
                 next_item_ordinal: None,
                 rejected_audio_file_ids: Default::default(),
                 spawn_environment_grant: None,
+                context_pause: None,
                 dynamic_tools: None,
                 observation_clock_floor_ms: None,
                 multi_agent_version: Some(MultiAgentVersion::V2),
@@ -4736,6 +4741,7 @@ async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
         .send_event(
             tester_turn.as_ref(),
             EventMsg::TurnComplete(TurnCompleteEvent {
+                context_pause: None,
                 root_turn_id: None,
                 turn_id: tester_turn.sub_id.clone(),
                 client_turn_id: None,
@@ -4839,6 +4845,7 @@ async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
         .send_event(
             tester_turn.as_ref(),
             EventMsg::TurnComplete(TurnCompleteEvent {
+                context_pause: None,
                 root_turn_id: None,
                 turn_id: tester_turn.sub_id.clone(),
                 client_turn_id: None,

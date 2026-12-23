@@ -103,6 +103,7 @@ async fn cloud_delegated_answer_stays_in_text_transcript() {
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: thread_id.to_string(),
             turn: Turn {
+                context_pause: None,
                 id: turn_id.into(),
                 client_turn_id: None,
                 root_turn_id: None,

@@ -7900,6 +7900,7 @@ session_picker_view = "dense"
             git_info: None,
             name: None,
             turns: vec![codex_app_server_protocol::Turn {
+                context_pause: None,
                 id: String::from("turn-1"),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -8006,6 +8007,7 @@ session_picker_view = "dense"
             git_info: None,
             name: None,
             turns: vec![codex_app_server_protocol::Turn {
+                context_pause: None,
                 id: String::from("turn-1"),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -8088,6 +8090,7 @@ session_picker_view = "dense"
             git_info: None,
             name: None,
             turns: vec![codex_app_server_protocol::Turn {
+                context_pause: None,
                 id: String::from("turn-1"),
                 client_turn_id: None,
                 root_turn_id: None,
