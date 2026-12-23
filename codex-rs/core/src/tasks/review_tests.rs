@@ -52,6 +52,7 @@ async fn formatted_review_uses_the_file_environment_of_the_matching_reply() {
             .send_event(
                 &turn,
                 EventMsg::TurnComplete(TurnCompleteEvent {
+                    context_pause: None,
                     turn_id: turn.sub_id.clone(),
                     last_agent_message: Some(raw.clone()),
                     root_turn_id: None,

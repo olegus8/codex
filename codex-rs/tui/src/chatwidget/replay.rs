@@ -433,6 +433,7 @@ impl ChatWidget {
         recovery: Option<CloudReplayBoundary<'_>>,
     ) {
         self.turn_lifecycle.has_turn_history |= !turns.is_empty();
+        let context_input_required = self.input_queue.context_input_required;
         if !turns.is_empty() || matches!(replay_kind, ReplayKind::ThreadSnapshot) {
             self.bottom_pane.dismiss_composer_sparkle();
         }
@@ -730,6 +731,7 @@ impl ChatWidget {
                     TurnCompletedNotification {
                         thread_id: self.thread_id.map(|id| id.to_string()).unwrap_or_default(),
                         turn: Turn {
+                            context_pause: None,
                             id: turn_id,
                             client_turn_id,
                             root_turn_id,
@@ -746,6 +748,7 @@ impl ChatWidget {
                 );
             }
         }
+        self.input_queue.context_input_required = context_input_required;
     }
 
     pub(crate) fn replay_thread_item(

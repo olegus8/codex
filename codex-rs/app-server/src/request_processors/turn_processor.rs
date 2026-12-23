@@ -913,6 +913,7 @@ impl TurnRequestProcessor {
             .record_request_turn_id(&request_id, &turn_id)
             .await;
         let turn = Turn {
+            context_pause: None,
             id: turn_id,
             client_turn_id: None,
             root_turn_id: Some(root_turn_id),
@@ -1727,6 +1728,7 @@ impl TurnRequestProcessor {
         });
 
         Turn {
+            context_pause: None,
             id: turn_id,
             client_turn_id: None,
             root_turn_id: None,

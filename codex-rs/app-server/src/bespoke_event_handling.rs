@@ -169,6 +169,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                 .note_turn_started(&conversation_id.to_string())
                 .await;
             let turn = Turn {
+                context_pause: None,
                 id: payload.turn_id.clone(),
                 client_turn_id: payload.client_turn_id,
                 root_turn_id: payload.root_turn_id.clone(),
@@ -1222,6 +1223,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                             started_at: aborted.started_at,
                             completed_at: aborted.completed_at,
                             duration_ms: aborted.duration_ms,
+                            context_pause: None,
                         },
                     ))
                     .await;
@@ -1424,6 +1426,7 @@ struct TurnCompletionMetadata {
     started_at: Option<i64>,
     completed_at: Option<i64>,
     duration_ms: Option<i64>,
+    context_pause: Option<codex_app_server_protocol::ContextPause>,
 }
 
 fn turn_completed_notification(
@@ -1438,6 +1441,7 @@ fn turn_completed_notification(
     ServerNotification::TurnCompleted(TurnCompletedNotification {
         thread_id: conversation_id.to_string(),
         turn: Turn {
+            context_pause: turn_completion_metadata.context_pause,
             id: event_turn_id,
             client_turn_id: turn_completion_metadata.client_turn_id,
             root_turn_id: turn_completion_metadata.root_turn_id,
@@ -1626,6 +1630,7 @@ async fn handle_turn_complete(
             started_at: turn_summary.started_at,
             completed_at: turn_complete_event.completed_at,
             duration_ms: turn_complete_event.duration_ms,
+            context_pause: turn_complete_event.context_pause.map(Into::into),
         },
     );
     track_and_send_thread_notification(thread_state, outgoing, notification).await;
@@ -1652,6 +1657,7 @@ async fn handle_turn_interrupted(
             started_at: turn_summary.started_at,
             completed_at: turn_aborted_event.completed_at,
             duration_ms: turn_aborted_event.duration_ms,
+            context_pause: None,
         },
     );
     track_and_send_thread_notification(thread_state, outgoing, notification).await;
@@ -2184,6 +2190,7 @@ mod tests {
         ServerNotification::TurnStarted(TurnStartedNotification {
             thread_id: thread_id.to_string(),
             turn: Turn {
+                context_pause: None,
                 id: turn_id.to_string(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -2264,6 +2271,7 @@ mod tests {
 
     fn turn_complete_event(turn_id: &str) -> TurnCompleteEvent {
         TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: turn_id.to_string(),
             client_turn_id: None,
@@ -3848,6 +3856,7 @@ mod tests {
         );
 
         let info = TokenUsageInfo {
+            context_window_usage: None,
             total_token_usage: TokenUsage {
                 input_tokens: 100,
                 cached_input_tokens: 25,

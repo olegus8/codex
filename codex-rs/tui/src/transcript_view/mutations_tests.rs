@@ -378,6 +378,7 @@ fn folding_a_reasoning_only_page_retains_its_find_and_copy_revision() {
         content: Vec::new(),
     };
     let current = Turn {
+        context_pause: None,
         id: "turn".to_owned(),
         client_turn_id: None,
         root_turn_id: None,

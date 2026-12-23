@@ -44,6 +44,7 @@ fn projects_turn_lifecycle_without_prior_builder_state() {
     };
     let completed = project(RolloutItem::EventMsg(EventMsg::TurnComplete(
         TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: Some("root-turn".into()),
             turn_id: "turn-1".to_string(),
             client_turn_id: Some(client_turn_id.into()),
@@ -58,6 +59,7 @@ fn projects_turn_lifecycle_without_prior_builder_state() {
 
     let mut started = ThreadHistoryChangeSet {
         changed_turns: vec![ThreadHistoryTurnMetadata {
+            context_pause: None,
             turn_id: "turn-1".into(),
             root_turn_id: Some("root-turn".into()),
             client_turn_id: None,
@@ -76,6 +78,7 @@ fn projects_turn_lifecycle_without_prior_builder_state() {
         completed,
         ThreadHistoryChangeSet {
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-1".to_string(),
                 root_turn_id: Some("root-turn".into()),
                 client_turn_id: Some(client_turn_id.into()),
@@ -100,6 +103,7 @@ fn projects_failed_turn_completion_as_snapshot() {
 
     let changes = project(RolloutItem::EventMsg {
         event: EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-1".to_string(),
             client_turn_id: None,
@@ -119,6 +123,7 @@ fn projects_failed_turn_completion_as_snapshot() {
         changes,
         ThreadHistoryChangeSet {
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-1".to_string(),
                 root_turn_id: None,
                 client_turn_id: None,
@@ -297,6 +302,7 @@ fn projects_identified_turn_aborts() {
         changes,
         ThreadHistoryChangeSet {
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-1".to_string(),
                 root_turn_id: Some("root-turn".into()),
                 client_turn_id: Some(client_turn_id.into()),

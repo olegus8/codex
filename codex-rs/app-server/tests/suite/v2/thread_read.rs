@@ -768,7 +768,7 @@ async fn thread_search_occurrences_reads_paginated_projection() -> Result<()> {
                         questions: None,
                     }),
                 ),
-                paginated_turn_completed("turn-1"),
+                paginated_turn_completed("turn-1", /*context_pause*/ None),
             ],
         })
         .await?;
@@ -1355,7 +1355,7 @@ async fn cold_resume_pages_inherited_history_when_active_ancestor_is_short() -> 
                 content: Vec::new(),
             }),
         ),
-        paginated_turn_completed("turn-1"),
+        paginated_turn_completed("turn-1", /*context_pause*/ None),
     ] {
         codex_rollout::append_rollout_item_to_path(&active, &item).await?;
     }
@@ -1964,7 +1964,7 @@ async fn paginated_history_defers_and_reads_blob_backed_user_images() -> Result<
     let items = vec![
         paginated_turn_started("turn"),
         paginated_completed_item(thread_id, "turn", message),
-        paginated_turn_completed("turn"),
+        paginated_turn_completed("turn", /*context_pause*/ None),
     ];
     store
         .append_items(AppendThreadItemsParams { thread_id, items })
@@ -2419,6 +2419,13 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
     let codex_home = TempDir::new()?;
     MockResponsesConfig::new(&server.uri()).write(codex_home.path())?;
     let thread_id = codex_protocol::ThreadId::default();
+    let pause = codex_protocol::protocol::ContextPause {
+        thread_id,
+        used_tokens: 140_000,
+        context_window: 190_000,
+        threshold_percent: 70,
+        resumed_by_user: false,
+    };
     let store = create_paginated_thread(codex_home.path(), thread_id).await?;
     let client_turn_id = "caller:history-turn/01";
     store
@@ -2479,6 +2486,7 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
                     }),
                 ),
                 RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+                    context_pause: Some(pause.clone()),
                     root_turn_id: None,
                     turn_id: "turn-1".to_string(),
                     client_turn_id: Some(client_turn_id.to_string()),
@@ -2511,6 +2519,7 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
         .await?;
 
     let expected_turn_1_full = Turn {
+        context_pause: Some(pause.clone().into()),
         id: "turn-1".to_string(),
         client_turn_id: Some(client_turn_id.to_string()),
         root_turn_id: None,
@@ -2551,6 +2560,7 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
         duration_ms: Some(10_000),
     };
     let expected_turn_2_full = Turn {
+        context_pause: None,
         id: "turn-2".to_string(),
         client_turn_id: None,
         root_turn_id: None,
@@ -2749,6 +2759,7 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
     assert_eq!(
         first_page.data,
         vec![Turn {
+            context_pause: Some(pause.into()),
             id: "turn-1".to_string(),
             client_turn_id: Some(client_turn_id.to_string()),
             root_turn_id: None,
@@ -2815,6 +2826,7 @@ async fn paginated_history_lists_and_legacy_reads_use_projected_turns_and_items(
     assert_eq!(
         TurnsPage::from(second_page).data,
         vec![Turn {
+            context_pause: None,
             id: "turn-2".to_string(),
             client_turn_id: None,
             root_turn_id: None,
@@ -3470,8 +3482,12 @@ fn paginated_turn_started(turn_id: &str) -> RolloutItem {
     }))
 }
 
-fn paginated_turn_completed(turn_id: &str) -> RolloutItem {
+fn paginated_turn_completed(
+    turn_id: &str,
+    context_pause: Option<codex_protocol::protocol::ContextPause>,
+) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+        context_pause,
         root_turn_id: None,
         turn_id: turn_id.to_string(),
         client_turn_id: None,

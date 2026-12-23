@@ -10,6 +10,7 @@ use crate::protocol::v2::CollabAgentState;
 use crate::protocol::v2::CollabAgentTool;
 use crate::protocol::v2::CollabAgentToolCallStatus;
 use crate::protocol::v2::CommandExecutionStatus;
+use crate::protocol::v2::ContextPause;
 use crate::protocol::v2::DynamicToolCallOutputContentItem;
 use crate::protocol::v2::DynamicToolCallStatus;
 use crate::protocol::v2::ImageReference;
@@ -141,6 +142,7 @@ pub struct ThreadHistoryTurnMetadata {
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,
     pub duration_ms: Option<i64>,
+    pub context_pause: Option<ContextPause>,
 }
 
 /// Incremental changes produced by opt-in `ThreadHistoryBuilder` handlers.
@@ -173,6 +175,7 @@ impl From<ThreadHistoryTurnMetadata> for Turn {
             started_at: value.started_at,
             completed_at: value.completed_at,
             duration_ms: value.duration_ms,
+            context_pause: value.context_pause,
         }
     }
 }
@@ -188,6 +191,7 @@ impl ThreadHistoryTurnMetadata {
             started_at: turn.started_at,
             completed_at: turn.completed_at,
             duration_ms: turn.duration_ms,
+            context_pause: turn.context_pause.clone(),
         }
     }
 }
@@ -1434,6 +1438,7 @@ impl ThreadHistoryBuilder {
             }
             turn.completed_at = payload.completed_at;
             turn.duration_ms = payload.duration_ms;
+            turn.context_pause = payload.context_pause.clone().map(Into::into);
             ThreadHistoryTurnMetadata::from_pending_turn(turn)
         };
 
@@ -1454,15 +1459,7 @@ impl ThreadHistoryBuilder {
             .iter_mut()
             .find(|turn| turn.id == payload.turn_id)
         {
-            if let Some(error) = terminal_error.as_ref() {
-                turn.status = TurnStatus::Failed;
-                turn.error = Some(error.clone());
-            } else if matches!(turn.status, TurnStatus::Completed | TurnStatus::InProgress) {
-                turn.status = TurnStatus::Completed;
-            }
-            turn.completed_at = payload.completed_at;
-            turn.duration_ms = payload.duration_ms;
-            let changed_turn = ThreadHistoryTurnMetadata::from_pending_turn(turn);
+            let changed_turn = apply_completion(turn);
             self.record_changed_turn(changed_turn);
             return;
         }
@@ -1541,6 +1538,7 @@ impl ThreadHistoryBuilder {
             started_at: None,
             completed_at: None,
             duration_ms: None,
+            context_pause: None,
             opened_explicitly: false,
             saw_compaction: false,
             rollout_start_index: self.current_rollout_index,
@@ -1899,6 +1897,7 @@ struct PendingTurn {
     started_at: Option<i64>,
     completed_at: Option<i64>,
     duration_ms: Option<i64>,
+    context_pause: Option<ContextPause>,
     /// True when this turn originated from an explicit `turn_started`/`turn_complete`
     /// boundary, so we preserve it even if it has no renderable items.
     opened_explicitly: bool,
@@ -1949,6 +1948,7 @@ impl From<PendingTurn> for Turn {
             started_at: value.started_at,
             completed_at: value.completed_at,
             duration_ms: value.duration_ms,
+            context_pause: value.context_pause,
         }
     }
 }

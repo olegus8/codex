@@ -23,6 +23,7 @@ fn computer(id: &str) -> ThreadItemPayload {
 
 fn turn(id: &str, items: Vec<ThreadItemPayload>) -> Turn {
     Turn {
+        context_pause: None,
         id: id.to_string(),
         client_turn_id: None,
         root_turn_id: None,

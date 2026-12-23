@@ -387,6 +387,7 @@ impl LiveTurn {
 
 fn snapshot(turn: &Turn, items_view: TurnItemsView) -> Turn {
     Turn {
+        context_pause: turn.context_pause.clone(),
         items: items_view.project_items(&turn.items),
         items_view,
         id: turn.id.clone(),

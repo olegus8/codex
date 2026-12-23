@@ -21,7 +21,12 @@ use tracing::warn;
 
 impl Session {
     pub(super) async fn may_continue_sampling(&self, ctx: &TurnContext) -> bool {
-        ctx.terminal_error.lock().await.is_none() && !self.work_budget().is_exhausted()
+        ctx.terminal_error.lock().await.is_none()
+            && ctx
+                .extension_data
+                .get::<codex_protocol::protocol::ContextPause>()
+                .is_none()
+            && !self.work_budget().is_exhausted()
     }
 
     pub(super) async fn run_task<T: SessionTask>(

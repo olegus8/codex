@@ -30,6 +30,7 @@ use crate::hook_runtime::run_post_compact_hooks;
 use crate::hook_runtime::run_pre_compact_hooks;
 use crate::session::CompactedHistoryInstallation;
 use crate::session::FileAudioDurations;
+use crate::session::context_window::automatic_compaction_enabled;
 use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::turn_context::TurnContext;
@@ -254,7 +255,7 @@ impl AudioTrim {
         ran_pre_compact: &mut bool,
     ) -> CodexResult<bool> {
         let turn = &step.turn;
-        if !sess.allows_auto_compaction() {
+        if !automatic_compaction_enabled(sess, turn) {
             return Err(CodexErr::new(CodexErrorDetails::InvalidAudioInput {
                 message:
                     "The combined audio input is too large and automatic compaction is disabled."

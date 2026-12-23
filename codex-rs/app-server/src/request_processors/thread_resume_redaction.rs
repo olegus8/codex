@@ -259,6 +259,7 @@ mod tests {
             git_info: None,
             name: None,
             turns: vec![Turn {
+                context_pause: None,
                 id: "turn-1".to_string(),
                 client_turn_id: None,
                 root_turn_id: None,

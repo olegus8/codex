@@ -44,6 +44,7 @@ use uuid::Uuid;
 
 fn turn(status: TurnStatus) -> Turn {
     Turn {
+        context_pause: None,
         id: "turn".to_string(),
         client_turn_id: None,
         root_turn_id: None,

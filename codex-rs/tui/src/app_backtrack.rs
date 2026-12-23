@@ -878,6 +878,7 @@ mod tests {
 
     fn turn(turn_id: &str, status: TurnStatus, user_messages: usize) -> Turn {
         Turn {
+            context_pause: None,
             id: turn_id.to_string(),
             client_turn_id: None,
             root_turn_id: None,

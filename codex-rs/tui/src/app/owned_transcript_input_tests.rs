@@ -74,6 +74,7 @@ async fn configured_ctrl_space_submit_wins_over_transcript_selection() -> Result
                 ServerNotification::TurnStarted(TurnStartedNotification {
                     thread_id: thread_id.to_string(),
                     turn: Turn {
+                        context_pause: None,
                         id: "turn".into(),
                         client_turn_id: None,
                         root_turn_id: None,
@@ -243,6 +244,7 @@ fn complete_plan_turn(app: &mut App) {
     app.chat_widget.set_collaboration_mask(mask);
     let thread_id = ThreadId::new().to_string();
     let turn = Turn {
+        context_pause: None,
         id: "plan-turn".into(),
         client_turn_id: None,
         root_turn_id: None,

@@ -317,6 +317,19 @@ impl App {
             }
             event => (event, None),
         };
+        if !self.local_settings.model_switching_enabled {
+            let requested_model = match &event {
+                AppEvent::UpdateModel(model)
+                | AppEvent::ApplyModelSelection { model, .. }
+                | AppEvent::ApplyAdvancedReasoning { model, .. }
+                | AppEvent::PersistModelSelection { model, .. }
+                | AppEvent::SelectSessionModel { model, .. } => Some(model.as_str()),
+                _ => None,
+            };
+            if requested_model.is_some_and(|model| model != self.chat_widget.current_model()) {
+                return Ok(AppRunControl::Continue);
+            }
+        }
         match event {
             AppEvent::SystemSleep => {
                 if let Some(thread_id) = self.voice_owner_thread_id()

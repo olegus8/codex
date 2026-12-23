@@ -259,6 +259,7 @@ mod thread_processor_behavior_tests {
         live.observe(&ServerNotification::TurnStarted(TurnStartedNotification {
             thread_id: thread_id.to_string(),
             turn: Turn {
+                context_pause: None,
                 id: "turn".to_string(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -564,6 +565,7 @@ mod thread_processor_behavior_tests {
             },
         ))];
         let active_turn = Turn {
+            context_pause: None,
             id: "live-turn".to_string(),
             client_turn_id: None,
             root_turn_id: None,

@@ -20,6 +20,7 @@ fn plan_test_session(thread_id: ThreadId) -> crate::session_state::ThreadSession
         thread_settings_confirmed: true,
         confirmed_permissions: None,
         default_environment_cwd: None,
+        waiting_context_pause: None,
         daybreak_enabled: false,
         windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
         thread_id,
@@ -809,6 +810,7 @@ async fn plan_implementation_popup_skips_replayed_turn_complete() {
 
     chat.replay_thread_turns(
         vec![AppServerTurn {
+            context_pause: None,
             id: "turn-1".to_string(),
             client_turn_id: None,
             root_turn_id: None,
@@ -855,6 +857,7 @@ async fn plan_implementation_popup_shows_once_when_replay_precedes_live_turn_com
 
     chat.replay_thread_turns(
         vec![AppServerTurn {
+            context_pause: None,
             id: "turn-1".to_string(),
             client_turn_id: None,
             root_turn_id: None,
@@ -1170,6 +1173,7 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
         ServerNotification::TurnStarted(TurnStartedNotification {
             thread_id: thread_id.to_string(),
             turn: AppServerTurn {
+                context_pause: None,
                 id: "turn-1".to_string(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -1217,6 +1221,7 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: thread_id.to_string(),
             turn: AppServerTurn {
+                context_pause: None,
                 id: "turn-1".to_string(),
                 client_turn_id: None,
                 root_turn_id: None,

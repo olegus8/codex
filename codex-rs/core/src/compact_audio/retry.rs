@@ -26,6 +26,7 @@ use crate::client_common::sampling_output;
 use crate::context_manager::ContextManager;
 use crate::context_manager::rejected_audio::clear_checkpoint;
 use crate::context_manager::sampled_through;
+use crate::session::context_window::automatic_compaction_enabled;
 use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 
@@ -193,7 +194,10 @@ impl Recovery {
             return Ok(false);
         };
         if *kind == AudioInputErrorKind::CombinedTooLarge {
-            if !can_retry || self.retries >= MAX_AUDIO_RETRIES || !sess.allows_auto_compaction() {
+            if !can_retry
+                || self.retries >= MAX_AUDIO_RETRIES
+                || !automatic_compaction_enabled(sess, &step.turn)
+            {
                 return Ok(false);
             }
             let Some(trim) = submitted.oldest(step.turn.history_sequence_at_start) else {

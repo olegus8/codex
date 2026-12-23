@@ -743,7 +743,8 @@ impl Session {
                 (None, None, Some(err))
             }
         };
-        // A late steer cannot reopen the stopped rollout after the turn loop has finished.
+        // A late steer cannot reopen the stopped rollout after the turn loop has finished
+        // or a turn that ended at its context pause.
         let can_continue =
             regular_output.is_some() && self.may_continue_sampling(&turn_context).await;
         let finishing = CancellationToken::new();
@@ -1031,6 +1032,7 @@ impl Session {
             self.emit_turn_stop_lifecycle(turn_context.extension_data.as_ref())
                 .await;
             EventMsg::TurnComplete(TurnCompleteEvent {
+                context_pause: crate::session::context_pause::completion(self, &turn_context).await,
                 root_turn_id: Some(turn_context.root_turn_id()),
                 turn_id: turn_context.sub_id.clone(),
                 client_turn_id: turn_context.client_turn_id.clone(),

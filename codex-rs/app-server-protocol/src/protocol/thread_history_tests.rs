@@ -88,6 +88,7 @@ fn turn_started(turn_id: &str) -> EventMsg {
 
 fn turn_completed(turn_id: &str) -> EventMsg {
     EventMsg::TurnComplete(TurnCompleteEvent {
+        context_pause: None,
         root_turn_id: None,
         turn_id: turn_id.to_string(),
         client_turn_id: None,
@@ -979,6 +980,7 @@ fn replays_file_backed_image_generation_end_events_into_turn_history() {
     assert_eq!(
             turns[0],
             Turn {
+                context_pause: None,
                 id: "turn-image".into(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -2056,6 +2058,7 @@ fn active_turn_metadata_snapshot_tracks_turn_lifecycle() {
     }));
     builder.handle_event(&user_message("hello"));
     let mut expected = ThreadHistoryTurnMetadata {
+        context_pause: None,
         turn_id: "turn-1".into(),
         root_turn_id: Some("root-turn".into()),
         client_turn_id: Some(client_turn_id.into()),
@@ -2075,6 +2078,7 @@ fn active_turn_metadata_snapshot_tracks_turn_lifecycle() {
     assert_eq!(active.root_turn_id, expected.root_turn_id);
 
     let completed = builder.handle_event_with_changes(&EventMsg::TurnComplete(TurnCompleteEvent {
+        context_pause: None,
         root_turn_id: None,
         turn_id: "turn-1".into(),
         client_turn_id: Some(client_turn_id.into()),
@@ -2270,6 +2274,7 @@ fn late_turn_complete_with_embedded_error_preserves_active_turn() {
         }),
         user_message("second"),
         EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-a".into(),
             client_turn_id: None,
@@ -2295,6 +2300,7 @@ fn late_turn_complete_with_embedded_error_preserves_active_turn() {
         build_turns_from_rollout_items(&items),
         vec![
             Turn {
+                context_pause: None,
                 id: "turn-a".into(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -2321,6 +2327,7 @@ fn late_turn_complete_with_embedded_error_preserves_active_turn() {
                 duration_ms: Some(10_000),
             },
             Turn {
+                context_pause: None,
                 id: "turn-b".into(),
                 client_turn_id: None,
                 root_turn_id: None,
@@ -2409,6 +2416,7 @@ fn preserves_compaction_only_turn() {
     assert_eq!(
         turns,
         vec![Turn {
+            context_pause: None,
             id: "turn-compact".into(),
             client_turn_id: None,
             root_turn_id: None,
@@ -2646,6 +2654,7 @@ fn out_of_turn_error_does_not_create_or_fail_a_turn() {
     assert_eq!(
         turns[0],
         Turn {
+            context_pause: None,
             id: "turn-a".into(),
             client_turn_id: None,
             root_turn_id: None,
@@ -2720,6 +2729,7 @@ fn turn_complete_with_embedded_error_marks_turn_failed() {
         }),
         user_message("retry me"),
         EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-a".into(),
             client_turn_id: None,
@@ -2744,6 +2754,7 @@ fn turn_complete_with_embedded_error_marks_turn_failed() {
     assert_eq!(
         build_turns_from_rollout_items(&items),
         vec![Turn {
+            context_pause: None,
             id: "turn-a".into(),
             client_turn_id: None,
             root_turn_id: None,
@@ -3012,6 +3023,7 @@ fn changed_rollout_item_reports_new_item_snapshot() {
                 })
             }],
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "rollout-0".into(),
                 root_turn_id: None,
                 client_turn_id: None,
@@ -3119,6 +3131,7 @@ fn changed_rollout_item_reports_turn_completion_metadata() {
         ThreadHistoryChangeSet {
             changed_items: Vec::new(),
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-a".into(),
                 root_turn_id: Some("root-turn".into()),
                 client_turn_id: None,
@@ -3135,6 +3148,7 @@ fn changed_rollout_item_reports_turn_completion_metadata() {
     builder.handle_rollout_item_with_changes(&RolloutItem::EventMsg(user_message("hello")));
     let complete_changes = builder.handle_rollout_item_with_changes(&RolloutItem::EventMsg(
         EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-a".into(),
             client_turn_id: None,
@@ -3152,6 +3166,7 @@ fn changed_rollout_item_reports_turn_completion_metadata() {
         ThreadHistoryChangeSet {
             changed_items: Vec::new(),
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-a".into(),
                 root_turn_id: Some("root-turn".into()),
                 client_turn_id: None,
@@ -3199,6 +3214,7 @@ fn changed_rollout_items_dedupe_updated_item_snapshots() {
                 }))
             }],
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "rollout-0".into(),
                 root_turn_id: None,
                 client_turn_id: None,
@@ -3228,6 +3244,7 @@ fn changed_rollout_items_dedupe_turn_metadata_snapshots() {
             collaboration_mode_kind: Default::default(),
         })),
         RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            context_pause: None,
             root_turn_id: None,
             turn_id: "turn-a".into(),
             client_turn_id: None,
@@ -3245,6 +3262,7 @@ fn changed_rollout_items_dedupe_turn_metadata_snapshots() {
         ThreadHistoryChangeSet {
             changed_items: Vec::new(),
             changed_turns: vec![ThreadHistoryTurnMetadata {
+                context_pause: None,
                 turn_id: "turn-a".into(),
                 root_turn_id: Some("root-turn".into()),
                 client_turn_id: None,
