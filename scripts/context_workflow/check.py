@@ -102,8 +102,16 @@ class Scenario:
         self.app = None
         home = self.directory / "home"
         home.mkdir()
+        # The fork's own settings are read from config.toml alone.
+        settings = {"model_context_pause_percent": 70}
+        if not auto:
+            settings["model_auto_compact_enabled"] = False
         (home / "config.toml").write_text(
-            "[projects."
+            "".join(
+                key + " = " + json.dumps(value) + "\n"
+                for key, value in settings.items()
+            )
+            + "[projects."
             + json.dumps(str(self.directory))
             + "]\ntrust_level = 'trusted'\n"
         )
@@ -119,7 +127,6 @@ class Scenario:
             "model_provider": "fixture",
             "model_context_window": 200000,
             "model_auto_compact_token_limit": 180000,
-            "model_context_pause_percent": 70,
             "model_providers.fixture.name": "Offline context fixture",
             "model_providers.fixture.base_url": "http://127.0.0.1:"
             + str(self.fixture.server.server_port),
@@ -142,8 +149,6 @@ class Scenario:
                 str(Path(__file__).with_name("fixture.py").resolve())
             ],
         }
-        if not auto:
-            options["model_auto_compact_enabled"] = False
         if hooks == "installed":
             options["tools.experimental_request_user_input.enabled"] = False
         config = self.directory / "system"
@@ -182,7 +187,7 @@ class Scenario:
             for arg in ("-c", key + "=" + json.dumps(value))
         ]
         (self.directory / "options.json").write_text(
-            json.dumps(options, indent=2)
+            json.dumps({**settings, **options}, indent=2)
         )
 
     def start(self, resume=None):
