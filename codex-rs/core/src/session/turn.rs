@@ -737,14 +737,15 @@ pub(crate) async fn run_turn(
                 && let Some(usable_window) =
                     step_context.settings.model_info.usable_context_window()
             {
-                let used_tokens = if sampling_request_input
+                let history = &sampling_request_input.history;
+                let used_tokens = if history
                     .token_info()
                     .is_some_and(|info| info.last_token_usage.total_tokens > 0)
                 {
-                    sampling_request_input.get_reported_token_usage()
+                    history.get_reported_token_usage()
                 } else {
                     let base_instructions = sess.get_prompt_base_instructions().await;
-                    sampling_request_input
+                    history
                         .estimate_token_count_with_base_instructions(&base_instructions)
                         .unwrap_or_default()
                 };
