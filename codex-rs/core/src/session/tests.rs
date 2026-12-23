@@ -6182,6 +6182,7 @@ async fn a_compaction_carries_the_pause_into_a_bounded_resume() {
         context_pause: Some(pause.clone()),
         root_turn_id: None,
         turn_id: turn_context.sub_id.clone(),
+        client_turn_id: None,
         last_agent_message: None,
         error: None,
         started_at: None,

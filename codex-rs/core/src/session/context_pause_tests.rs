@@ -35,6 +35,7 @@ fn compaction(pause: Option<CompactionContextPause>) -> RolloutItem {
         compaction_response_id: None,
         latest_token_usage_record: None,
         resume_metadata: Some(CompactionResumeMetadata {
+            spawn_environment_grant: None,
             next_item_ordinal: None,
             rejected_audio_file_ids: Default::default(),
             dynamic_tools: None,
@@ -52,6 +53,7 @@ fn paused_turn(thread_id: ThreadId) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
         root_turn_id: None,
         turn_id: "paused".to_string(),
+        client_turn_id: None,
         context_pause: Some(ContextPause {
             thread_id,
             used_tokens: 133_000,
@@ -72,6 +74,7 @@ fn turn_started() -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
         turn_attribution: None,
         turn_id: "compact".to_string(),
+        client_turn_id: None,
         root_turn_id: None,
         trace_id: None,
         started_at: None,

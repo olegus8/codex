@@ -4795,6 +4795,7 @@ async fn cold_paginated_resume_returns_the_saved_context_pause() -> Result<()> {
     for item in [
         RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
             turn_id: "paused-turn".to_string(),
+            client_turn_id: None,
             turn_attribution: None,
             root_turn_id: None,
             trace_id: None,
@@ -4805,6 +4806,7 @@ async fn cold_paginated_resume_returns_the_saved_context_pause() -> Result<()> {
         RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
             context_pause: Some(pause.clone()),
             turn_id: "paused-turn".to_string(),
+            client_turn_id: None,
             root_turn_id: None,
             last_agent_message: None,
             error: None,

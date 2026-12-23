@@ -577,6 +577,7 @@ async fn context_pause_finishes_running_tools_and_preserves_accepted_input() -> 
                 name: "record".into(),
                 description: "Record work".into(),
                 input_schema: json!({"type": "object", "properties": {}}),
+                output_schema: None,
                 defer_loading: false,
             })],
             environments: Some(vec![test.executor_environment().request()]),
